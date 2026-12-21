@@ -17,6 +17,7 @@ export const DEFAULT_SETTINGS = {
   modelMap: Object.fromEntries(MODELS.map((m) => [m.id, { ...m.claude }])),
   imageEngine: 'auto', // 'auto' | 'studio' | 'claude' | 'cloud'
   liveData: true,
+  webSearch: true, // let Nova search the news (Wikipedia's daily news log and articles)
   name: '',
   about: '',
   style: '',

@@ -14,6 +14,7 @@ import { makeQuiz } from '../tools/study.js';
 import { explorerWidget } from '../tools/genui.js';
 import { premiumAI, refreshAllowance, noteAllowanceUsedUp, allowanceMessage, siteAI, noteFreeUsedUp } from '../premium.js';
 import { pickWidget, editWidget, isWidgetEdit } from '../tools/widgetgen.js';
+import { WEB_TOOLS, webSession, webSearchOn, newsAnswer } from '../tools/websearch.js';
 
 const IMAGE_INTENT = /^(?:please\s+)?(?:can you\s+|could you\s+|i want you to\s+)?(?:generate|create|make|draw|paint|render|design|imagine|produce|show me|give me)\s+(?:me\s+)?(?:an?\s+|the\s+|some\s+|\d+\s+)?(?:[\w-]+\s+){0,3}?(?:image|picture|photo|illustration|drawing|painting|artwork|wallpaper|portrait|logo|icon|art|poster|render|scene)s?\b|^(?:draw|paint|sketch|illustrate)\s+/i;
 
@@ -90,13 +91,20 @@ export function buildClaudeMessages(chat, uptoMsg, userSuffix = '') {
   return out;
 }
 
-export async function claudePipeline(ctx, { extra = '', userSuffix = '', effortBoost = false, tool = ctx.tool } = {}) {
+/**
+ * A Claude reply. With `web` on, Claude can search the web (Nova's web_search and
+ * read_article tools): each search runs here in the browser, its results go back
+ * to Claude, and Claude carries on until it answers. `sources` are ones the reply
+ * already cites (AI Mode, research); search results are numbered after them.
+ */
+export async function claudePipeline(ctx, { extra = '', userSuffix = '', effortBoost = false, tool = ctx.tool, web = !tool || tool === 'think', sources = null } = {}) {
   const { msg, version: v, signal } = ctx;
   const model = getModel(msg.model);
   const map = settings.modelMap[model.id] || model.claude;
   let effort = map.effort || 'medium';
   if (tool === 'think' || effortBoost) effort = bumpEffort(effort);
-  const system = buildSystemPrompt({ model, tool, agent: ctx.agent, extra, voice: !!ctx.voice });
+  const searching = web && webSearchOn();
+  const system = buildSystemPrompt({ model, tool, agent: ctx.agent, extra, voice: !!ctx.voice, web: searching });
   const messages = buildClaudeMessages(ctx.chat, msg, userSuffix);
   let conn = claudeConn(model.id);
   if (!conn || conn.usedUp) throw Object.assign(new Error(allowanceMessage(conn?.usedUp?.resetsAt)), { code: 'allowance_exhausted' });
@@ -105,23 +113,54 @@ export async function claudePipeline(ctx, { extra = '', userSuffix = '', effortB
   v.engineModel = conn.server ? serverModel : map.model;
   const start = performance.now();
   v.thinkStart = Date.now();
-  const run = (c) => claudeStream({
-    apiKey: c.apiKey, server: c.server, model: c.server ? (c.free ? c.server.model : 'claude-opus-5-5') : map.model, effort, system, messages, signal,
-    onThinking: (d) => { v.thinking = (v.thinking || '') + d; ctx.update(); },
-    onText: (d) => {
-      if (v.thinking && !v.thinkMs) v.thinkMs = performance.now() - start;
-      v.content += d;
+  // The reply as it was before Claude started, to start over from.
+  const before = { content: v.content, thinking: v.thinking, steps: v.steps?.slice(), sources: v.sources };
+  const reset = () => Object.assign(v, { content: before.content, thinking: before.thinking, steps: before.steps?.slice(), sources: before.sources });
+  let roundText = 0; // characters of reply text from the request in progress
+  const run = async (c) => {
+    const session = searching ? webSession({ signal, sources: sources || [], onStep: (st) => (v.steps ||= []).push(st), update: ctx.update }) : null;
+    const msgs = messages.slice();
+    const rounds = c.free ? 2 : 4; // requests that may search; the one after must answer
+    for (let round = 0; ; round++) {
+      roundText = 0;
+      let newThought = true;
+      const res = await claudeStream({
+        apiKey: c.apiKey, server: c.server, model: c.server ? (c.free ? c.server.model : 'claude-opus-5-5') : map.model, effort, system, messages: msgs, signal,
+        tools: session ? WEB_TOOLS : null,
+        toolChoice: session ? { type: round < rounds ? 'auto' : 'none' } : null,
+        onThinking: (d) => {
+          if (newThought && v.thinking) v.thinking += '\n\n';
+          newThought = false;
+          v.thinking = (v.thinking || '') + d;
+          ctx.update();
+        },
+        onText: (d) => {
+          if (v.thinking && !v.thinkMs) v.thinkMs = performance.now() - start;
+          roundText += d.length;
+          v.content += d;
+          ctx.update();
+        },
+      });
+      const calls = (res.content || []).filter((b) => b.type === 'tool_use');
+      // Only a finished tool turn runs: one cut off (length limit, refusal) may hold a partial call.
+      if (!session || res.stopReason !== 'tool_use' || !calls.length) return res;
+      if (v.content.trim()) v.content = `${v.content.trimEnd()}\n\n`;
+      msgs.push({ role: 'assistant', content: res.content });
+      const results = await Promise.all(calls.map((call) => session.run(call)));
+      v.sources = session.cards();
       ctx.update();
-    },
-  });
+      msgs.push({ role: 'user', content: results });
+    }
+  };
   let res;
   try {
     res = await run(conn);
   } catch (e) {
     // Free Claude chats: when today's are used up, or Claude can't be reached,
     // answer on-device instead of showing an error.
-    if (conn.free && e?.name !== 'AbortError' && !v.content.trim()) {
+    if (conn.free && e?.name !== 'AbortError' && !roundText) {
       if (e.code === 'daily_limit') noteFreeUsedUp(e.resetsAt);
+      reset();
       v.engine = 'local';
       v.engineModel = undefined;
       v.thinking = '';
@@ -137,6 +176,7 @@ export async function claudePipeline(ctx, { extra = '', userSuffix = '', effortB
     if (!engineReady()) throw Object.assign(new Error(allowanceMessage(e.resetsAt)), { code: e.code });
     conn = { apiKey: settings.anthropicKey, afterAllowance: true };
     v.engineModel = map.model;
+    reset();
     res = await run(conn);
   }
   if (conn.server) refreshAllowance();
@@ -244,7 +284,7 @@ async function aiModePipeline(ctx) {
   if (claudeOn(ctx)) {
     v.steps.push({ text: 'Writing an answer with citations', state: 'active' });
     ctx.update();
-    await claudePipeline(ctx, { extra: AIMODE_INSTRUCTIONS, userSuffix: sources.length ? `\n\nSOURCES:\n${sourcesContext(sources)}` : '', tool: null });
+    await claudePipeline(ctx, { extra: AIMODE_INSTRUCTIONS, userSuffix: sources.length ? `\n\nSOURCES:\n${sourcesContext(sources)}` : '', tool: null, sources });
     v.steps[v.steps.length - 1].state = 'done';
     return;
   }
@@ -257,6 +297,11 @@ async function aiModePipeline(ctx) {
       res.followups = [];
     }
     return localPipeline(ctx, res);
+  }
+  if (sources[0].kind === 'news') {
+    // A news question: list the reports, newest first.
+    const res = await newsAnswer(q, { signal }).catch((e) => { if (e.name === 'AbortError') throw e; return null; });
+    if (res) { v.images = []; return localPipeline(ctx, res); }
   }
   const ans = composeAnswer(q, sources, model.depth);
   v.paa = ans.paa;
@@ -311,7 +356,7 @@ async function researchPipeline(ctx) {
       const body = deep ? deep.sections.map((x) => `## ${x.title}\n${x.text}`).join('\n').slice(0, 9000) : s.text;
       return `[${i + 1}] ${s.title} (${s.url})\n${body}`;
     }).join('\n\n');
-    await claudePipeline(ctx, { extra: RESEARCH_INSTRUCTIONS, userSuffix: `\n\nSOURCES:\n${ctxText}`, effortBoost: true, tool: null });
+    await claudePipeline(ctx, { extra: RESEARCH_INSTRUCTIONS, userSuffix: `\n\nSOURCES:\n${ctxText}`, effortBoost: true, tool: null, sources: res.sources });
   } else {
     await streamText(ctx, composeReport(res, model.depth), model);
   }

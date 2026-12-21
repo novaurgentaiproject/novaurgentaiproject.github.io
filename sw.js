@@ -1,5 +1,5 @@
 // Nova service worker — offline app shell (network-first, cache fallback).
-const VERSION = 'nova-v19';
+const VERSION = 'nova-v20';
 const SHELL = [
   './',
   'index.html',
@@ -36,6 +36,7 @@ const SHELL = [
   'js/tools/research.js',
   'js/tools/study.js',
   'js/tools/voice.js',
+  'js/tools/websearch.js',
   'js/tools/widgetgen.js',
   'js/tools/widgetkit.js',
   'js/ui.js',

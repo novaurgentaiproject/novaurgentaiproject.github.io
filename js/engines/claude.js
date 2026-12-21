@@ -52,10 +52,11 @@ function friendlyError(e, Anthropic, server = null) {
 }
 
 /**
- * Stream a response from Claude.
- * @returns {Promise<{stopReason: string, model: string, usage: object, fallback: boolean}>}
+ * Stream a response from Claude. `tools` (with `toolChoice`) lets Claude call
+ * Nova's own tools; the caller runs them and sends the results back.
+ * @returns {Promise<{stopReason: string, model: string, usage: object, fallback: boolean, content: object[]}>}
  */
-export async function claudeStream({ apiKey, server = null, model, effort, system, messages, signal, onText, onThinking, maxTokens = 64000 }) {
+export async function claudeStream({ apiKey, server = null, model, effort, system, messages, signal, onText, onThinking, tools = null, toolChoice = null, maxTokens = 64000 }) {
   let Anthropic;
   try {
     const c = await client(apiKey, server);
@@ -67,6 +68,7 @@ export async function claudeStream({ apiKey, server = null, model, effort, syste
       messages,
       thinking: { type: 'adaptive', display: 'summarized' },
       output_config: { effort },
+      ...(tools?.length ? { tools, tool_choice: toolChoice || { type: 'auto' } } : {}),
     };
     const useFallback = FALLBACK_MODELS.has(model);
     const stream = useFallback
@@ -81,7 +83,8 @@ export async function claudeStream({ apiKey, server = null, model, effort, syste
     }
     const final = await stream.finalMessage();
     const fallback = (final.usage?.iterations || []).some((it) => it.type === 'fallback_message');
-    return { stopReason: final.stop_reason, stopDetails: final.stop_details, model: final.model, usage: final.usage, fallback };
+    // `content` goes back to Claude unchanged after a tool call (thinking blocks included).
+    return { stopReason: final.stop_reason, stopDetails: final.stop_details, model: final.model, usage: final.usage, fallback, content: final.content };
   } catch (e) {
     throw friendlyError(e, Anthropic, server);
   }

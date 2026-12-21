@@ -4,7 +4,7 @@
 const WIKI = 'https://en.wikipedia.org';
 const cache = new Map();
 
-async function getJSON(url, signal, attempt = 0) {
+export async function getJSON(url, signal, attempt = 0) {
   if (cache.has(url)) return cache.get(url);
   const r = await fetch(url, { signal });
   if ((r.status === 429 || r.status >= 500) && attempt < 2) {
@@ -42,7 +42,8 @@ export async function wikiPages(titles, { signal, thumb = 480 } = {}) {
   if (!titles.length) return [];
   const url = `${WIKI}/w/api.php?action=query&prop=extracts|pageimages|info|description&exintro=1&explaintext=1&exlimit=20&piprop=thumbnail&pithumbsize=${thumb}&inprop=url&redirects=1&titles=${encodeURIComponent(titles.join('|'))}&format=json&origin=*`;
   const j = await getJSON(url, signal);
-  const pages = Object.values(j.query?.pages || {}).filter((p) => !p.missing);
+  // (In this response format a missing page has "missing": "", so test for the key.)
+  const pages = Object.values(j.query?.pages || {}).filter((p) => !('missing' in p) && !('invalid' in p));
   const map = new Map();
   const alias = new Map();
   (j.query?.normalized || []).forEach((n) => alias.set(n.from, n.to));
@@ -72,7 +73,7 @@ export async function wikiArticle(title, { signal } = {}) {
   const url = `${WIKI}/w/api.php?action=query&prop=extracts|pageimages|info|description&explaintext=1&exsectionformat=wiki&piprop=thumbnail&pithumbsize=800&inprop=url&redirects=1&titles=${encodeURIComponent(title)}&format=json&origin=*`;
   const j = await getJSON(url, signal);
   const p = Object.values(j.query?.pages || {})[0];
-  if (!p || p.missing) return null;
+  if (!p || 'missing' in p || 'invalid' in p) return null;
   const text = p.extract || '';
   const sections = [];
   let cur = { title: 'Overview', level: 1, text: '' };

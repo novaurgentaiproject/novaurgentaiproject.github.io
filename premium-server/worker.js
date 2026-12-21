@@ -469,6 +469,34 @@ const MEMBER_REASONS = {
 // browser reads them like any other API error. All are 4xx so it doesn't retry.
 const apiError = (status, type, message, extra = {}) => [status, { type: 'error', error: { type, message, ...extra } }];
 
+const MAX_TOOLS = 8;
+const MAX_TOOLS_BYTES = 16000;
+/**
+ * The tools a request may give Claude: Nova's own (web search runs in the visitor's
+ * browser, for free). Tools that Anthropic runs on its side (web search, code
+ * execution…) are billed per use, so they're refused here.
+ */
+function requestTools(body) {
+  if (body.tools == null) return {};
+  const bad = (message) => ({ error: apiError(400, 'invalid_request_error', message) });
+  if (!Array.isArray(body.tools) || body.tools.length > MAX_TOOLS) return bad(`Expected a list of at most ${MAX_TOOLS} tools.`);
+  const tools = [];
+  for (const t of body.tools) {
+    if (!t || typeof t !== 'object' || (t.type != null && t.type !== 'custom')) return bad("Only Nova's own tools can be used here.");
+    if (typeof t.name !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(t.name)) return bad('Each tool needs a name of letters, digits, _ or -.');
+    if (!t.input_schema || typeof t.input_schema !== 'object' || Array.isArray(t.input_schema) || t.input_schema.type !== 'object') return bad(`Tool ${t.name} needs an object input_schema.`);
+    tools.push({ name: t.name, ...(typeof t.description === 'string' ? { description: t.description } : {}), input_schema: t.input_schema });
+  }
+  if (!tools.length) return {};
+  if (JSON.stringify(tools).length > MAX_TOOLS_BYTES) return bad('The tool definitions are too long.');
+  // "auto" or "none" only: the models used here don't accept forcing a tool.
+  const choice = body.tool_choice;
+  if (choice != null && choice.type !== 'auto' && choice.type !== 'none') return bad('tool_choice must be "auto" or "none".');
+  const tool_choice = choice == null ? undefined
+    : choice.type === 'auto' && choice.disable_parallel_tool_use === true ? { type: 'auto', disable_parallel_tool_use: true } : { type: choice.type };
+  return { tools, tool_choice };
+}
+
 /**
  * Relay one Claude reply: count the input (free), reserve the most it could cost,
  * stream Claude's events straight through, then charge what it really cost.
@@ -482,6 +510,8 @@ async function relay(request, env, ctx, headers, opt) {
   try { body = JSON.parse(await request.text()); } catch { return send(apiError(400, 'invalid_request_error', 'Expected a JSON body.')); }
   if (!Array.isArray(body?.messages) || !body.messages.length || body.messages.length > 500) return send(apiError(400, 'invalid_request_error', 'Expected a list of messages.'));
   if (body.system != null && typeof body.system !== 'string' && !Array.isArray(body.system)) return send(apiError(400, 'invalid_request_error', 'Expected a text system prompt.'));
+  const { tools, tool_choice, error: toolError } = requestTools(body);
+  if (toolError) return send(toolError);
 
   const who = await opt.identify();
   if (who.error) return send(who.error);
@@ -493,6 +523,7 @@ async function relay(request, env, ctx, headers, opt) {
     model: opt.model,
     system: body.system ?? undefined,
     messages: body.messages,
+    ...(tools ? { tools, ...(tool_choice ? { tool_choice } : {}) } : {}),
     thinking: { type: 'adaptive', display: 'summarized' },
     output_config: { effort },
     // Cache the conversation so each new message only pays full price for what's new.
@@ -503,7 +534,10 @@ async function relay(request, env, ctx, headers, opt) {
   // Count the input first (free), so the hold covers the whole request.
   let inputTokens;
   try {
-    const c = await anthropic.messages.countTokens({ model: params.model, system: params.system, messages: params.messages, thinking: { type: 'adaptive' } });
+    const c = await anthropic.messages.countTokens({
+      model: params.model, system: params.system, messages: params.messages, thinking: { type: 'adaptive' },
+      ...(tools ? { tools, ...(tool_choice ? { tool_choice } : {}) } : {}),
+    });
     inputTokens = c.input_tokens;
   } catch (e) {
     if (e instanceof Anthropic.BadRequestError) return send(apiError(400, 'invalid_request_error', e.error?.error?.message || 'Claude rejected this message.'));

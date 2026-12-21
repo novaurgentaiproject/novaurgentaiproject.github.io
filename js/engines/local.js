@@ -11,6 +11,7 @@ import { generateCode, detectLang, codeScaffold } from './codegen.js';
 import { matchWidget, weatherWidget } from '../tools/genui.js';
 import { describeAttachment } from '../tools/files.js';
 import { isWidgetRequest, isWidgetEdit, pickWidget, editWidget, topicWidget } from '../tools/widgetgen.js';
+import { needsWeb, newsAnswer, webSearchOn } from '../tools/websearch.js';
 
 const STOP = new Set('a an the and or but if then else of to in on at by for with about as into like through over after before between under from up down out off is are was were be been being have has had do does did can could should would will shall may might must i me my we our you your he she it its they them their this that these those what which who whom whose when where why how not no yes so than too very just also please tell explain describe give show make write create'.split(' '));
 
@@ -614,6 +615,14 @@ export async function localAnswer(ctx) {
     const topic = cleanTopic(t, 'essay|article|report|blog post|overview');
     const e = await essay(topic, effDepth, signal).catch(() => null);
     if (e) return { md: e.md.replace(/^# /, '## '), steps: ['Researched the topic on Wikipedia', 'Organized into an introduction, sections and conclusion'], sources: e.sources };
+  }
+
+  // News and events, ongoing or past: what Wikipedia's daily news log reports.
+  if (webSearchOn() && needsWeb(t)) {
+    try {
+      const news = await newsAnswer(t, { signal });
+      if (news) return news;
+    } catch (e) { if (e.name === 'AbortError') throw e; }
   }
 
   try {

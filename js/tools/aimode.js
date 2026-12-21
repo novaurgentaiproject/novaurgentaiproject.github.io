@@ -3,8 +3,24 @@
 import { wikiSearch, wikiPages } from '../engines/knowledge.js';
 import { sentences, summarize, extractTopic } from '../engines/local.js';
 import { truncate } from '../util.js';
+import { searchNews, newsSource, needsWeb, webSearchOn } from './websearch.js';
 
+/**
+ * Sources for an AI Mode answer: Wikipedia articles, plus matching items from
+ * Wikipedia's daily news log (first when the question is about news or events).
+ */
 export async function gatherSources(query, { n = 6, signal } = {}) {
+  const [wiki, news] = await Promise.all([
+    wikiSources(query, { n, signal }).catch((e) => { if (e.name === 'AbortError') throw e; return []; }),
+    webSearchOn() ? searchNews(query, { limit: 3, signal }).catch((e) => { if (e.name === 'AbortError') throw e; return []; }) : [],
+  ]);
+  const newsy = needsWeb(query);
+  const items = news.filter((e) => newsy || e.strong).map(newsSource);
+  if (!items.length) return wiki;
+  return (newsy ? [...items, ...wiki] : [...wiki.slice(0, 1), ...items, ...wiki.slice(1)]).slice(0, n + 2);
+}
+
+async function wikiSources(query, { n = 6, signal } = {}) {
   const topic = extractTopic(query);
   const exactTitle = topic.charAt(0).toUpperCase() + topic.slice(1);
   const [exact, a, b] = await Promise.all([
@@ -35,6 +51,7 @@ export function composeAnswer(query, sources, depth = 2) {
   const lead = summarize(main.text, depth >= 2 ? 3 : 2);
   let md = `${lead.map((s, i) => (i === 0 ? s.replace(new RegExp(`^(${escapeRe(main.title)})`, 'i'), '**$1**') : s)).join(' ')} [1]`;
   const points = sources.slice(1, depth >= 2 ? 6 : 4).map((s, k) => {
+    if (s.kind === 'news') return `- **In the news (${s.date}):** ${s.snippet} [${k + 2}]`;
     const first = sentences(s.text)[0] || s.snippet;
     return `- **${s.title}:** ${first.replace(new RegExp(`^${escapeRe(s.title)}\\s*(\\([^)]*\\))?\\s*`, 'i'), '').replace(/^(is|are|was|were)\s/i, (m) => m)} [${k + 2}]`;
   });

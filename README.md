@@ -44,6 +44,11 @@ The lock runs in the browser, so it stops normal visitors but not someone who ed
 
 ## Features
 
+- **Web search for news and events:** Nova can look up what's happening now, or what happened at a given time ("What's the latest in Lebanon?", "Who won the 2022 World Cup?", "¿Qué pasó hoy en México?"). With Claude, Claude decides when to search and what to search for, can open a Wikipedia article to read more, and cites its sources as numbered links. The on-device engine and AI Mode use the same search. It's free and needs no account or key:
+  - **News:** Wikipedia's [daily world news log](https://en.wikipedia.org/wiki/Portal:Current_events), kept by its editors every day. Each item links to the original reports (Reuters, AP, BBC, Al Jazeera…), and those are the links Nova shows.
+  - **Background:** Wikipedia articles, which editors keep up to date for ongoing events.
+  - **What it doesn't cover:** small local stories and anything from the last few hours that editors haven't added yet. Nova says so when it can't find something. (Google's search API is closed to new sites, and Google News feeds are for personal, non-commercial use only.)
+  - Turn it off in **Settings → General → Web search**.
 - **The + menu:** add photos and files, upload videos, take a photo, record a voice message, or pick a tool.
 - **Tools**
   - **Create image:** Nova Cloud (free Pollinations.ai model), Nova Studio (an on-device procedural painter for landscapes, space, cities and abstract art), or Claude vector illustrations.
@@ -85,7 +90,7 @@ css/nova.css          theme + all styles
 js/app.js             main controller (chats, composer, actions)
 js/render.js          message rendering + rich blocks
 js/engines/           on-device engine, Claude engine, prompts, knowledge sources
-js/tools/             images, files, canvas, AI Mode, research, study, voice, generative UI, Widget Studio
+js/tools/             images, files, canvas, AI Mode, web search, research, study, voice, generative UI, Widget Studio
 sw.js                 offline service worker
 voice-server/         Cloudflare Worker that relays speech to and from Fish Audio (James's voice, listening)
 premium-server/       Cloudflare Worker: Nova Premium purchases (Stripe) and members' Martia chats (Claude)
@@ -99,7 +104,7 @@ __/auth/, __/firebase/ Firebase's sign-in helper pages, hosted here so Google si
 ## Privacy
 
 - Chats, settings and memory live in your browser (IndexedDB and localStorage).
-- With live data on, topic queries go to Wikipedia, Open-Meteo and Frankfurter.
+- With live data on, topic queries go to Wikipedia, Open-Meteo and Frankfurter. Web searches go only to Wikipedia.
 - Nova Cloud image prompts go to Pollinations.ai. Switch to **Nova Studio** in Settings to keep image generation on-device.
 - With Claude connected, messages go directly to Anthropic's API under your key. Without your own key, free chats go through Nova's server to Anthropic's API (Claude Haiku); the server keeps only daily usage totals, not the chats.
 - With the voice server on, the text Nova speaks, and in Fish Audio listening mode your recorded voice, go through your voice server to Fish Audio. Nothing else is sent.

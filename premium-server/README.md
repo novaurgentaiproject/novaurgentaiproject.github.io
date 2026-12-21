@@ -184,6 +184,7 @@ With `ANTHROPIC_API_KEY` set, every visitor gets real Claude answers for free, o
 - **Past a limit,** Nova answers on-device instead, with a short note, and the sidebar says "On-device for today" until it resets.
 - People who connected their own Claude key keep using it; members keep Martia's monthly allowance.
 - Set `FREE_AI_DAILY_TOTAL` to `0` to turn free Claude chats off.
+- **Web search uses no paid search service.** Nova searches Wikipedia from the visitor's browser and gives Claude the results. A reply that searches costs a little more, because Claude reads the results (roughly 0.05¢ extra on Haiku), and it counts toward the same daily limits, so they still cap what you spend. The server passes along only Nova's own search tools and refuses Anthropic's paid server-side tools (web search, code execution and others), so those can never be charged to your key.
 
 ## How James's daily limits work
 

@@ -2,6 +2,7 @@
 // model's personality, the user's personalization and Nova's rich output blocks.
 import { MODELS } from '../models.js';
 import { settings, memory } from '../state.js';
+import { WEB_GUIDE } from '../tools/websearch.js';
 
 const PERSONALITIES = {
   default: '',
@@ -27,7 +28,7 @@ const VOICE_GUIDE = `VOICE MODE IS ON. The user is talking to you out loud and e
 - If the user explicitly asks for an image, widget, interface, chart or file, create it with the usual block and say one short sentence about it; it appears in the chat behind the voice screen. Otherwise don't use rich blocks.
 - Ask a short follow-up question when it keeps the conversation going, but don't do it every time.`;
 
-export function buildSystemPrompt({ model, tool = null, agent = null, extra = '', voice = false } = {}) {
+export function buildSystemPrompt({ model, tool = null, agent = null, extra = '', voice = false, web = false } = {}) {
   const date = new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
   const p = [];
   p.push(`You are ${model.name}, an AI model in the Nova family, running inside the Nova chat interface. The Nova lineup: ${MODELS.map((m) => m.name).join(', ')}. ${model.persona}`);
@@ -79,6 +80,7 @@ full file contents
 \`\`\`nova-memory
 The fact to remember, phrased in third person
 \`\`\``);
+  if (web) p.push(WEB_GUIDE(date));
   if (tool && TOOL_GUIDE[tool]) p.push(TOOL_GUIDE[tool]);
   if (extra) p.push(extra);
   if (voice) p.push(VOICE_GUIDE);

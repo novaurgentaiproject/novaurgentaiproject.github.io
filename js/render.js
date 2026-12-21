@@ -313,7 +313,7 @@ function slotHTML(slot, ctx, streaming) {
     case 'steps': {
       if (!v.steps?.length) return '';
       const active = v.steps.some((s) => s.state === 'active') && streaming;
-      const label = active ? `<span class="shimmer-text">${esc(v.steps.find((s) => s.state === 'active')?.text || 'Working…')}</span>` : `<span>${v.kind === 'research' ? 'Research activity' : 'Searched'} · ${v.steps.length} steps</span>`;
+      const label = active ? `<span class="shimmer-text">${esc(v.steps.find((s) => s.state === 'active')?.text || 'Working…')}</span>` : `<span>${v.kind === 'research' ? 'Research activity' : 'Searched'} · ${v.steps.length} step${v.steps.length === 1 ? '' : 's'}</span>`;
       return `<details class="thinking"${active ? ' open' : ''}><summary>${label}${icon('chevronRight', 'icon-sm chev')}</summary><ul class="steps">${v.steps.map((s) => `<li class="${s.state === 'active' && streaming ? 'active' : 'done'}">${esc(s.text)}</li>`).join('')}</ul></details>`;
     }
     case 'notice': {

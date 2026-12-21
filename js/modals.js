@@ -60,6 +60,7 @@ export function openSettings(app, tab = 'general') {
 <div class="setting"><div><div class="s-label">Enter to send</div><div class="s-help">When off, use ${isMac ? '⌘' : 'Ctrl'}+Enter to send.</div></div>${switchHTML('sendOnEnter', settings.sendOnEnter)}</div>
 <div class="setting"><div><div class="s-label">Show thinking</div><div class="s-help">Display the reasoning summary for thinking models (Martia, Luna 2.5, Pro).</div></div>${switchHTML('showThinking', settings.showThinking)}</div>
 <div class="setting"><div><div class="s-label">Live data</div><div class="s-help">Allow Nova to fetch facts, weather and exchange rates from Wikipedia, Open-Meteo and Frankfurter.</div></div>${switchHTML('liveData', settings.liveData)}</div>
+<div class="setting"><div><div class="s-label">Web search</div><div class="s-help">Let Nova search for news and events, ongoing or past: Wikipedia's daily world news log (with links to the original reports) and Wikipedia articles. Free and needs no account. Works when Live data is on.</div></div>${switchHTML('webSearch', settings.webSearch !== false)}</div>
 <div class="setting"><div><div class="s-label">Keyboard shortcuts</div></div><button class="btn sm" data-open="shortcuts">View</button></div>`,
     engine: () => `
 <div class="setting col"><div><h3>Engine</h3><div class="s-help">Choose what powers the six Nova models.</div></div>
