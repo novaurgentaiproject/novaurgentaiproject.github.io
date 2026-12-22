@@ -5,6 +5,7 @@ import { icon } from '../icons.js';
 import { highlight, normalizeLang, guessLang } from '../highlight.js';
 import { renderMarkdown } from '../markdown.js';
 import { toast } from '../ui.js';
+import { emit } from '../state.js';
 
 const LANG_OPTS = [['html', 'HTML'], ['javascript', 'JavaScript'], ['typescript', 'TypeScript'], ['python', 'Python'], ['css', 'CSS'], ['jsx', 'React (JSX)'], ['json', 'JSON'], ['markdown', 'Markdown'], ['svg', 'SVG'], ['sql', 'SQL'], ['bash', 'Shell'], ['java', 'Java'], ['cpp', 'C++'], ['c', 'C'], ['csharp', 'C#'], ['go', 'Go'], ['rust', 'Rust'], ['ruby', 'Ruby'], ['php', 'PHP'], ['swift', 'Swift'], ['kotlin', 'Kotlin'], ['text', 'Plain text']];
 const EXT = { html: 'html', javascript: 'js', typescript: 'ts', python: 'py', css: 'css', jsx: 'jsx', json: 'json', markdown: 'md', svg: 'svg', sql: 'sql', bash: 'sh', java: 'java', cpp: 'cpp', c: 'c', csharp: 'cs', go: 'go', rust: 'rs', ruby: 'rb', php: 'php', swift: 'swift', kotlin: 'kt', text: 'txt' };
@@ -15,6 +16,7 @@ addEventListener("error",function(e){s("error",[e.message+(e.lineno?" (line "+e.
 
 let state = null;
 let pyodidePromise = null;
+let resized = null;
 
 function canonical(lang) {
   const l = String(lang || '').toLowerCase();
@@ -41,11 +43,12 @@ export function openCanvas({ code = '', lang = '', title = 'Untitled', onAsk, au
   state = { code, lang, title, onAsk, tab: 'code' };
   panel.hidden = false;
   app.classList.add('canvas-open');
+  emit('canvas', true);
   panel.innerHTML = `
 <div class="canvas-head">
   <div class="c-title">${icon('code', 'icon-sm')}<input value="${esc(title)}" aria-label="Canvas title"></div>
   <select aria-label="Language">${LANG_OPTS.map(([k, v]) => `<option value="${k}"${k === lang ? ' selected' : ''}>${v}</option>`).join('')}</select>
-  <button class="btn primary sm" data-c="run" title="Run (Ctrl+Enter)">${icon('play', 'icon-sm')} Run</button>
+  <button class="btn primary sm" data-c="run" title="Run (Ctrl+Enter)" aria-label="Run">${icon('play', 'icon-sm')}<span class="run-label">Run</span></button>
   <button class="icon-btn" data-c="copy" title="Copy">${icon('copy', 'icon-sm')}</button>
   <button class="icon-btn" data-c="download" title="Download">${icon('download', 'icon-sm')}</button>
   <button class="icon-btn" data-c="close" title="Close canvas">${icon('x')}</button>
@@ -64,16 +67,23 @@ export function openCanvas({ code = '', lang = '', title = 'Untitled', onAsk, au
   const gutter = panel.querySelector('.gutter');
   const wrap = panel.querySelector('.ed-wrap');
   ta.value = code;
-  const paint = () => {
-    state.code = ta.value;
-    pre.innerHTML = highlight(ta.value + '\n', state.lang === 'svg' ? 'html' : state.lang);
-    const n = ta.value.split('\n').length;
-    gutter.textContent = Array.from({ length: n }, (_, i) => i + 1).join('\n');
+  const fit = () => {
     ta.style.height = '0px';
     ta.style.width = '0px';
     ta.style.height = Math.max(wrap.clientHeight, ta.scrollHeight) + 'px';
     ta.style.width = Math.max(wrap.clientWidth, ta.scrollWidth) + 'px';
   };
+  const paint = () => {
+    state.code = ta.value;
+    pre.innerHTML = highlight(ta.value + '\n', state.lang === 'svg' ? 'html' : state.lang);
+    const n = ta.value.split('\n').length;
+    gutter.textContent = Array.from({ length: n }, (_, i) => i + 1).join('\n');
+    fit();
+  };
+  // The panel changes shape when a phone is folded or turned.
+  resized?.disconnect();
+  resized = new ResizeObserver(fit);
+  resized.observe(wrap);
   ta.addEventListener('input', paint);
   wrap.addEventListener('scroll', () => { gutter.scrollTop = wrap.scrollTop; });
   ta.addEventListener('keydown', (e) => {
@@ -117,7 +127,9 @@ export function closeCanvas() {
   panel.hidden = true;
   panel.innerHTML = '';
   document.getElementById('app').classList.remove('canvas-open');
+  resized?.disconnect();
   state = null;
+  emit('canvas', false);
 }
 
 function setTab(tab) {

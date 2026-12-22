@@ -47,19 +47,39 @@
   <link rel="apple-touch-startup-image" media="screen and (device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="assets/splash/splash-1125x2436.png">
   <link rel="apple-touch-startup-image" media="screen and (device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="assets/splash/splash-828x1792.png">
   <link rel="apple-touch-startup-image" media="screen and (device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="assets/splash/splash-750x1334.png">
+  <link rel="apple-touch-startup-image" media="screen and (device-width: 669px) and (device-height: 951px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="assets/splash/splash-2007x2853.png">
+  <link rel="apple-touch-startup-image" media="screen and (device-width: 669px) and (device-height: 951px) and (-webkit-device-pixel-ratio: 3) and (orientation: landscape)" href="assets/splash/splash-2853x2007.png">
+  <link rel="apple-touch-startup-image" media="screen and (device-width: 466px) and (device-height: 678px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="assets/splash/splash-1398x2034.png">
+  <link rel="apple-touch-startup-image" media="screen and (device-width: 466px) and (device-height: 678px) and (-webkit-device-pixel-ratio: 3) and (orientation: landscape)" href="assets/splash/splash-2034x1398.png">
   <!-- splash:end -->
   <link rel="stylesheet" href="css/nova.css">
   <script>
-    // Apply the saved theme before first paint to avoid a flash, and flag
-    // Home Screen launches so app-only styles never touch the browser version.
+    // Before first paint: apply the saved theme to avoid a flash, flag Home Screen launches
+    // so app-only styles never touch the browser version, and see how much room there is.
     (function () {
+      var root = document.documentElement;
+      var mq = function (q) { return !!(window.matchMedia && matchMedia(q).matches); };
+      var ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
       try {
-        var mq = function (q) { return !!(window.matchMedia && matchMedia(q).matches); };
         if (navigator.standalone === true || mq('(display-mode: standalone)') || mq('(display-mode: fullscreen)')) {
-          var root = document.documentElement;
           root.classList.add('standalone');
-          if (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) root.classList.add('ios');
+          if (ios) root.classList.add('ios');
         }
+      } catch (e) {}
+      // html.short: a short screen, like a phone held sideways. html.halves: room for chat and canvas
+      // side by side. On Android the keyboard makes the page shorter, so there the screen itself has
+      // to agree; otherwise everything would jump as you start typing.
+      var fit = function () {
+        var sure = ios || !mq('(pointer: coarse)');
+        var short = mq('(max-height: 480px) and (min-width: 481px)') && (sure || Math.min(screen.width, screen.height) <= 480);
+        var wide = mq('(max-width: 1100px) and (orientation: landscape)') && (sure || screen.width > screen.height);
+        root.classList.toggle('short', short);
+        root.classList.toggle('halves', !short && mq('(min-width: 821px)') && (wide || mq('(horizontal-viewport-segments: 2)')));
+      };
+      try {
+        fit();
+        addEventListener('resize', fit);
+        matchMedia('(horizontal-viewport-segments: 2)').addEventListener('change', fit); // folded halfway
       } catch (e) {}
       try {
         var s = JSON.parse(localStorage.getItem('nova:settings') || '{}');

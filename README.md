@@ -71,6 +71,7 @@ The lock runs in the browser, so it stops normal visitors but not someone who ed
   - Share links (the chat is compressed into the URL; no server involved).
   - Export to Markdown, PDF, Word, HTML or JSON.
 - **Personalization:** your name, custom instructions, personality presets and memory.
+- **Fits every screen, iPhone Duo included:** the layout follows the room there is, not the device's name. Closed, Nova is a phone app, and held sideways everything around the chat gets slimmer. Open, the chat list sits beside the chat, and canvas and chat take half each, meeting at the fold. Opening, closing or turning the phone keeps your place in the conversation, what you were typing and your chat list setting. In browsers that say where the fold is, a half-folded phone keeps everything clear of it.
 - **Polish:** Midnight and Daylight themes, mobile layout, keyboard shortcuts (Ctrl/⌘+/), and it installs as a PWA.
 
 ## Running locally

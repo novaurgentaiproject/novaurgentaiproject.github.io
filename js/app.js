@@ -150,11 +150,28 @@ function renderSidebar() {
   els.agentShortcuts.innerHTML = agents.length ? `<div class="side-label">Agents</div>${agents.map((a) => `<button class="nav-item" data-action="agent-chat" data-agent="${esc(a.id)}"><span class="emoji">${esc(a.emoji)}</span>${esc(a.name)}</button>`).join('')}` : '';
 }
 
+// The chat list slides over the chat when there is no room beside it: in narrow windows, and in
+// mid-size landscape ones (iPhone Duo open) while canvas takes half (html.halves, set in index.html).
+const NARROW = matchMedia('(max-width: 820px)');
+const isDrawer = () => NARROW.matches || (isCanvasOpen() && document.documentElement.classList.contains('halves'));
+let wasDrawer = null;
+
 function toggleSidebar(force) {
   const collapsed = force ?? !els.app.classList.contains('sidebar-collapsed');
   els.app.classList.toggle('sidebar-collapsed', collapsed);
-  if (innerWidth > 820) localStorage.setItem('nova:sidebar', collapsed ? 'collapsed' : 'open');
+  if (!isDrawer()) localStorage.setItem('nova:sidebar', collapsed ? 'collapsed' : 'open');
 }
+
+/** Follows the window as a phone is opened, closed or turned, and as canvas comes and goes. */
+function syncLayout() {
+  const drawer = isDrawer();
+  if (drawer !== wasDrawer) els.app.classList.toggle('sidebar-collapsed', drawer || localStorage.getItem('nova:sidebar') === 'collapsed');
+  wasDrawer = drawer;
+  // Home Screen app on a closed iPhone Duo: is the clock-and-camera column beside the app, not over it?
+  const across = (innerWidth > innerHeight ? Math.max : Math.min)(screen.width, screen.height);
+  document.documentElement.classList.toggle('side-column', STANDALONE && innerWidth < across - 40);
+}
+on('canvas', syncLayout);
 
 // ---------------------------------------------------------------------------
 // Home
@@ -175,7 +192,7 @@ function renderHome() {
   const agent = getAgent(S.chat?.agentId);
   if (agent) {
     els.hero.className = 'home-hero agent-hero';
-    els.hero.innerHTML = `<span class="avatar">${esc(agent.emoji)}</span><h1 class="home-greeting">${esc(agent.name)}</h1><p class="home-sub">${esc(agent.desc || '')}</p>${agent.starters?.length ? `<div class="starter-grid">${agent.starters.map((s) => `<button class="starter" data-action="starter" data-text="${esc(s)}">${esc(s)}</button>`).join('')}</div>` : ''}`;
+    els.hero.innerHTML = `<div class="hero-top"><span class="avatar">${esc(agent.emoji)}</span><h1 class="home-greeting">${esc(agent.name)}</h1><p class="home-sub">${esc(agent.desc || '')}</p></div>${agent.starters?.length ? `<div class="starter-grid">${agent.starters.map((s) => `<button class="starter" data-action="starter" data-text="${esc(s)}">${esc(s)}</button>`).join('')}</div>` : ''}`;
     els.suggest.innerHTML = '';
     return;
   }
@@ -188,7 +205,7 @@ function renderHome() {
   ];
   const g = greetings[Math.floor(Math.random() * greetings.length)];
   const m = getModel(currentModelId());
-  els.hero.innerHTML = `<div class="home-orb"><img src="assets/nova-logo.svg" alt=""></div><h1 class="home-greeting">${esc(g)}</h1><p class="home-sub">${S.chat?.temporary ? '👻 Temporary chat — this conversation won\'t be saved to your history.' : `You're chatting with <b class="grad-text">${esc(m.name)}</b>`}</p>`;
+  els.hero.innerHTML = `<div class="hero-top"><div class="home-orb"><img src="assets/nova-logo.svg" alt=""></div><h1 class="home-greeting">${esc(g)}</h1><p class="home-sub">${S.chat?.temporary ? '👻 Temporary chat — this conversation won\'t be saved to your history.' : `You're chatting with <b class="grad-text">${esc(m.name)}</b>`}</p></div>`;
   els.suggest.innerHTML = SUGGESTIONS.map((s, i) => `<button class="suggest-chip" data-action="suggest" data-i="${i}">${icon(s.icon, 'icon-sm')}${esc(s.label)}</button>`).join('');
 }
 
@@ -219,7 +236,7 @@ function newChat({ agentId = null, temporary = false } = {}) {
   updatePlaceholder();
   if (location.hash) history.replaceState(null, '', location.pathname);
   rememberChat(null);
-  if (innerWidth <= 820) toggleSidebar(true);
+  if (isDrawer()) toggleSidebar(true);
   els.prompt.focus();
 }
 
@@ -239,7 +256,7 @@ function openChat(id) {
   updatePlaceholder();
   history.replaceState(null, '', `#c=${id}`);
   rememberChat(c);
-  if (innerWidth <= 820) toggleSidebar(true);
+  if (isDrawer()) toggleSidebar(true);
 }
 
 function renderThread() {
@@ -596,12 +613,70 @@ function scrollToBottom(force) {
   const s = els.scroller;
   if (force || S.stick) s.scrollTop = s.scrollHeight;
 }
+
+// Opening, closing or turning a phone re-wraps every line, and Safari doesn't keep your place. So
+// while you read, note which paragraph is at the top, and put it back there after the change.
+const place = { el: null, msg: null, part: 0, gap: 0 };
+let threadWidth = 0, settling = 0, restoring = false, noteTimer = 0;
+
+function notePlace() {
+  place.el = place.msg = null;
+  if (S.stick) return; // at the end: stay at the end
+  const top = els.scroller.getBoundingClientRect().top + 1;
+  const reaches = (n) => { const r = n.getBoundingClientRect(); return r.height > 0 && r.bottom > top; };
+  let el = [...els.thread.children].find(reaches);
+  if (!el) return;
+  place.msg = el.dataset.id;
+  // Go down to the paragraph, list item or table cell, but not to the words inside it.
+  for (let n = el; n; n = [...n.children].find((c) => !c.matches('.av') && reaches(c) && getComputedStyle(c).display !== 'inline')) el = n;
+  const r = el.getBoundingClientRect();
+  place.el = el;
+  place.part = r.top < top ? (top - r.top) / r.height : 0;
+  place.gap = Math.max(0, r.top - top);
+}
+
+function keepPlace() {
+  const s = els.scroller, before = s.scrollTop;
+  if (S.stick) s.scrollTop = s.scrollHeight;
+  else {
+    const el = place.el?.isConnected && place.el.getClientRects().length ? place.el : place.msg && msgElById(place.msg);
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    s.scrollTop += r.top + r.height * place.part - place.gap - (s.getBoundingClientRect().top + 1);
+  }
+  restoring = s.scrollTop !== before;
+}
+
+const resized = new ResizeObserver(() => {
+  const w = els.scroller.clientWidth, had = threadWidth;
+  threadWidth = w;
+  if (!w || !had) return; // the conversation was just shown or hidden
+  if (w !== had) settling = performance.now() + 800; // images and widgets change height a moment later
+  if (performance.now() < settling) keepPlace();
+});
+resized.observe(els.scroller);
+resized.observe(els.thread);
+for (const type of ['touchstart', 'wheel', 'pointerdown']) els.scroller.addEventListener(type, () => { settling = 0; }, { passive: true });
+
 els.scroller.addEventListener('scroll', () => {
   const s = els.scroller;
+  if (threadWidth && s.clientWidth !== threadWidth) return; // the browser fitting a new size, not you
   const near = s.scrollHeight - s.scrollTop - s.clientHeight < 90;
-  S.stick = near;
   els.scrollDown.classList.toggle('show', !near);
+  if (restoring) { restoring = false; return; }
+  S.stick = near;
+  clearTimeout(noteTimer);
+  noteTimer = setTimeout(notePlace, 100);
 }, { passive: true });
+
+// The message box re-wraps too, so give a draft the height it needs at its new width.
+let boxWidth = 0;
+new ResizeObserver(([e]) => {
+  const w = Math.round(e.contentRect.width);
+  if (!w || w === boxWidth) return;
+  boxWidth = w;
+  if (els.prompt.value) requestAnimationFrame(autosize);
+}).observe(els.composer);
 
 // ---------------------------------------------------------------------------
 // Menus
@@ -1056,13 +1131,8 @@ function bindStatic() {
   });
 
   matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if (settings.theme === 'system') applySettings(); });
-  let wasMobile = innerWidth <= 820;
-  addEventListener('resize', () => {
-    const mobile = innerWidth <= 820;
-    if (mobile && !wasMobile) els.app.classList.add('sidebar-collapsed');
-    if (!mobile && wasMobile) els.app.classList.toggle('sidebar-collapsed', localStorage.getItem('nova:sidebar') === 'collapsed');
-    wasMobile = mobile;
-  });
+  addEventListener('resize', syncLayout);
+  matchMedia('(horizontal-viewport-segments: 2)').addEventListener('change', syncLayout); // folded halfway
 }
 
 // Re-render a message when one of its images finishes.
@@ -1126,7 +1196,7 @@ window.nova = api;
 // ---------------------------------------------------------------------------
 async function boot() {
   hydrateIcons();
-  if (innerWidth <= 820 || localStorage.getItem('nova:sidebar') === 'collapsed') els.app.classList.add('sidebar-collapsed');
+  syncLayout();
   await loadChats();
   applySettings();
   bindStatic();

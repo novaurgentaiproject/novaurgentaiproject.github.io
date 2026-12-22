@@ -17,6 +17,24 @@ export function toast(message, { type = '', action = null, timeout = 3200 } = {}
 }
 
 // ---------- Menus ----------
+/** Space taken by cameras, the status bar or column, and the home bar, per side (0 on most screens). */
+let edges = null;
+function safeArea() {
+  if (!edges) {
+    edges = document.createElement('i');
+    edges.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;padding:var(--sat) var(--sar) var(--sab) var(--sal)';
+    document.body.appendChild(edges);
+  }
+  const s = getComputedStyle(edges);
+  return { top: parseFloat(s.paddingTop) || 0, right: parseFloat(s.paddingRight) || 0, bottom: parseFloat(s.paddingBottom) || 0, left: parseFloat(s.paddingLeft) || 0 };
+}
+
+/** The half of a half-folded screen a spot is on; the whole screen otherwise. */
+function halfAt(x, y) {
+  const halves = window.viewport?.segments || [];
+  return (halves.length > 1 && [...halves].find((s) => x >= s.left && x < s.right && y >= s.top && y < s.bottom)) || { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
+}
+
 let activeMenu = null;
 export function closeMenu() { activeMenu?.close(); }
 
@@ -44,18 +62,23 @@ export function openMenu(anchor, items, { className = '', placement = 'bottom', 
   }
   document.body.appendChild(menu);
   const r = anchor.getBoundingClientRect();
-  const mw = menu.offsetWidth, mh = menu.offsetHeight;
-  const vw = innerWidth, vh = innerHeight;
+  const mw = menu.offsetWidth, safe = safeArea(), half = halfAt(r.left + r.width / 2, r.top + r.height / 2);
+  let mh = menu.offsetHeight;
+  const minX = Math.max(safe.left, half.left) + 8, maxX = Math.min(innerWidth - safe.right, half.right) - 8;
+  const minY = Math.max(safe.top, half.top) + 8, maxY = Math.min(innerHeight - safe.bottom, half.bottom) - 8;
   let x, y;
-  if (placement === 'right') { x = r.right + 6; y = r.top; if (x + mw > vw - 8) x = r.left - mw - 6; }
+  if (placement === 'right') { x = r.right + 6; y = r.top; if (x + mw > maxX) x = r.left - mw - 6; }
   else {
     x = align === 'end' ? r.right - mw : r.left;
-    y = placement === 'top' ? r.top - mh - 8 : r.bottom + 6;
-    if (placement === 'bottom' && y + mh > vh - 8) y = Math.max(8, r.top - mh - 6);
-    if (placement === 'top' && y < 8) y = r.bottom + 6;
+    // The side asked for if it fits, else the other one, else the roomier one with the menu scrolling.
+    const above = r.top - 8 - minY, below = maxY - r.bottom - 6;
+    const up = placement === 'top' ? above >= mh || (below < mh && above >= below) : below < mh && above > below;
+    const room = Math.max(up ? above : below, 240);
+    if (mh > room) { menu.style.maxHeight = room + 'px'; mh = menu.offsetHeight; }
+    y = up ? r.top - mh - 8 : r.bottom + 6;
   }
-  x = Math.max(8, Math.min(x, vw - mw - 8));
-  y = Math.max(8, Math.min(y, vh - mh - 8));
+  x = Math.max(minX, Math.min(x, maxX - mw));
+  y = Math.max(minY, Math.min(y, maxY - mh));
   menu.style.left = x + 'px';
   menu.style.top = y + 'px';
   anchor.setAttribute('aria-expanded', 'true');
